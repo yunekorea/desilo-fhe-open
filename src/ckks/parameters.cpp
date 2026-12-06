@@ -24,7 +24,17 @@ CKKSParameters::CKKSParameters(const CKKSConfig &config)
     throw std::invalid_argument("CKKS Parameters: unsupported config.");
   }
 
-  if (small_prime_bit_length == 54) {
+  const int bootstrap_prime_count = get_bootstrap_prime_count();
+
+  if (bootstrap_prime_count > 0) {
+    // [54-bit bootstrap primes | 40-bit user primes]: rescale drops the front
+    // limb, so bootstrap levels sit above the user levels.
+    small_primes = get_bootstrap_primes(coeff_count_, bootstrap_prime_count);
+    auto user_primes = get_small_primes(
+        coeff_count_, small_prime_count_ - bootstrap_prime_count);
+    small_primes.insert(small_primes.end(), user_primes.begin(),
+                        user_primes.end());
+  } else if (small_prime_bit_length == 54) {
     small_primes = get_bootstrap_primes(coeff_count_, small_prime_count_);
   } else {
     small_primes = get_small_primes(coeff_count_, small_prime_count_);
@@ -53,6 +63,15 @@ CKKSParameters::CKKSParameters(const CKKSConfig &config)
   auto scale_bit_length = get_scale_bit_length();
   scale_ = std::pow(2, scale_bit_length);
 
+  // Nominal scale of each prime in q_. With a split chain the bootstrap primes
+  // carry 2^54 and the user primes carry the preset scale.
+  const double bootstrap_scale =
+      std::pow(2, scheme_preset::get_bootstrap_prime_bit_length(
+                      get_scheme_preset()));
+  auto nominal_scale_of = [&](int prime_index) {
+    return prime_index < bootstrap_prime_count ? bootstrap_scale : scale_;
+  };
+
   int chain_count = q_.size() - get_special_prime_count();
 
   int moduli_id_per_level = 1;
@@ -65,6 +84,9 @@ CKKSParameters::CKKSParameters(const CKKSConfig &config)
   int moduli_id = 0;
   for (int level = full_level_; level >= -1; level--) {
     chain_counts_[moduli_id] = chain_count;
+    if (level >= 0) {
+      level_scales_.push_back(nominal_scale_of(chain_index));
+    }
 
     moduli_ids_[level] = moduli_id;
     not_rescaled_levels_[moduli_id] = level;
@@ -91,7 +113,8 @@ CKKSParameters::CKKSParameters(const CKKSConfig &config)
     } else if (level >= 0) {
       long double level_q_product =
           static_cast<long double>(q_[chain_index - 1]);
-      const auto alpha = std::pow(scale / level_q_product, 2);
+      const long double dropped_scale = nominal_scale_of(chain_index - 1);
+      const auto alpha = std::pow(dropped_scale / level_q_product, 2);
       const auto deviation = std::pow(deviations_.back(), 2) * alpha;
       deviations_.push_back(deviation);
     }
@@ -102,6 +125,28 @@ CKKSParameters::CKKSParameters(const CKKSConfig &config)
   }
 
   std::reverse(deviations_.begin(), deviations_.end());
+  std::reverse(level_scales_.begin(), level_scales_.end());
+
+  if (bootstrap_prime_count > 0) {
+    // Commercial 14-level layout: digits are filled greedily from the end of
+    // the chain while their total bit length stays within that of P.
+    int special_bits = 0;
+    for (size_t index = q_.size() - get_special_prime_count(); index < q_.size();
+         index++) {
+      special_bits += 64 - __builtin_clzll(q_[index]);
+    }
+    const int q_count = q_.size() - get_special_prime_count();
+    int bits = 0;
+    for (int index = q_count - 1; index >= 0; index--) {
+      const int prime_bits = 64 - __builtin_clzll(q_[index]);
+      if (bits + prime_bits > special_bits) {
+        partition_starts_.insert(partition_starts_.begin(), index + 1);
+        bits = 0;
+      }
+      bits += prime_bits;
+    }
+    partition_starts_.insert(partition_starts_.begin(), 0);
+  }
 }
 
 int CKKSParameters::get_log_coeff_count() const {
@@ -143,6 +188,22 @@ bool CKKSParameters::get_use_one_more_level() const {
   return scheme_preset::get_use_one_more_level(get_scheme_preset());
 }
 
+int CKKSParameters::get_bootstrap_prime_count() const {
+  return scheme_preset::get_bootstrap_prime_count(get_scheme_preset());
+}
+
+bool CKKSParameters::has_split_scale() const {
+  return get_bootstrap_prime_count() > 0;
+}
+
+double CKKSParameters::get_level_scale(int level) const {
+  return level_scales_[level];
+}
+
+std::vector<double> CKKSParameters::get_level_scales() const {
+  return level_scales_;
+}
+
 bool CKKSParameters::get_use_engine_test() const {
   return scheme_preset::get_use_engine_test(get_scheme_preset());
 }
@@ -177,6 +238,12 @@ int CKKSParameters::get_max_key_switching_level() const {
 
   if (get_use_one_more_level() && max_level == full_level) {
     return full_level - 1;
+  }
+
+  // Keys and the mod-raised ciphertext live on the full chain even though
+  // user ciphertexts stop at max_level.
+  if (has_split_scale()) {
+    return full_level;
   }
 
   return max_level;
@@ -322,13 +389,46 @@ int CKKSParameters::get_ntt_flexible_chain_count(int moduli_id) const {
   return ntt_flexible_chain_counts_.at(moduli_id);
 }
 
+int CKKSParameters::get_partition_size() const {
+  if (!partition_starts_.empty()) {
+    int max_size = 0;
+    for (size_t index = 0; index < partition_starts_.size(); index++) {
+      max_size = std::max(max_size, partition_end_(index) - partition_starts_[index]);
+    }
+    return max_size;
+  }
+  return config_.special_prime_count_;
+}
+
+int CKKSParameters::partition_end_(size_t index) const {
+  return index + 1 < partition_starts_.size() ? partition_starts_[index + 1]
+                                              : get_chain_count(0);
+}
+
+int CKKSParameters::first_partition_(int chain_offset) const {
+  int first = 0;
+  for (size_t index = 0; index < partition_starts_.size(); index++) {
+    if (partition_end_(index) > chain_offset) {
+      first = index;
+      break;
+    }
+  }
+  return first;
+}
+
 int CKKSParameters::get_partition_count_(int moduli_id) const {
 
   const int intt_moduli_id = get_intt_moduli_id(moduli_id);
   const int chain_count = get_chain_count(intt_moduli_id);
-  const int special_prime_count = config_.special_prime_count_;
 
-  return (chain_count + special_prime_count - 1) / special_prime_count;
+  if (!partition_starts_.empty()) {
+    const int chain_offset = get_chain_count(0) - chain_count;
+    return partition_starts_.size() - first_partition_(chain_offset);
+  }
+
+  const int partition_size = get_partition_size();
+
+  return (chain_count + partition_size - 1) / partition_size;
 }
 
 std::vector<Partition> CKKSParameters::get_partitions(int ciphertext_moduli_id,
@@ -337,16 +437,32 @@ std::vector<Partition> CKKSParameters::get_partitions(int ciphertext_moduli_id,
   int partition_count = get_partition_count_(ciphertext_moduli_id);
   int partition_index = get_partition_count_(key_moduli_id) - partition_count;
 
-  const int special_prime_count = get_special_prime_count();
+  const int partition_size = get_partition_size();
   const int chain_count = get_chain_count(intt_moduli_id);
 
   std::vector<Partition> partitions;
-  auto offset = 1;
 
-  for (int start = chain_count - partition_count * special_prime_count;
-       start < chain_count; start += special_prime_count, partition_index++) {
+  if (!partition_starts_.empty()) {
+    // Variable-size digits fixed on the full chain; a lower level uses the
+    // trailing digits (the first one possibly truncated).
+    const int chain_offset = get_chain_count(0) - chain_count;
+    for (size_t global = first_partition_(chain_offset);
+         global < partition_starts_.size(); global++, partition_index++) {
+      std::vector<int> indices;
+      const int start = std::max(partition_starts_[global], chain_offset);
+      for (int index = start; index < partition_end_(global); index++) {
+        indices.push_back(index - chain_offset);
+      }
+      partitions.push_back(
+          Partition(indices, ciphertext_moduli_id, partition_index));
+    }
+    return partitions;
+  }
+
+  for (int start = chain_count - partition_count * partition_size;
+       start < chain_count; start += partition_size, partition_index++) {
     std::vector<int> indices;
-    int stop = std::min(chain_count, start + special_prime_count);
+    int stop = std::min(chain_count, start + partition_size);
     for (int index = std::max(0, start); index < stop; index++) {
       int adjusted_index = index;
       indices.push_back(adjusted_index);

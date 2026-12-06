@@ -44,7 +44,9 @@ CKKSPrecomputed::CKKSPrecomputed(const CKKSConfig &config)
       special_prime_count_(parameters_.get_special_prime_count()),
       one_more_level_(parameters_.get_use_one_more_level()),
       engine_test_(parameters_.get_use_engine_test()),
-      deviation_(parameters_.get_deviations()) {
+      deviation_(parameters_.get_deviations()),
+      level_scale_(parameters_.get_level_scales()),
+      split_scale_(parameters_.has_split_scale()) {
   const auto backward_paint = get_backward_paint(log_coeff_count_);
 
   const auto circular_shift = circular_shift_permutation(codec_coeff_count_);
@@ -139,12 +141,14 @@ CKKSPrecomputed::CKKSPrecomputed(const CKKSConfig &config)
   for (int level = 0; level <= parameters_.get_full_level(); level++) {
     auto moduli_id = parameters_.get_moduli_id(level);
     auto chain_count = parameters_.get_chain_count(moduli_id, true);
-    auto log_scale = scale_bit_length_;
+    const double level_scale = level_scale_[level];
+    auto log_scale = split_scale_ ? int(std::lround(std::log2(level_scale)))
+                                  : scale_bit_length_;
     auto deviation = deviation_[level];
     auto q = get_q(moduli_id);
 
     long double ckks_scale =
-        static_cast<long double>(deviation) * scale_ * scale_;
+        static_cast<long double>(deviation) * level_scale * level_scale;
 
     if (one_more_level_ && moduli_id == 0) {
       ckks_scale = scale_ * static_cast<long double>(q[0]);
@@ -175,7 +179,7 @@ CKKSPrecomputed::CKKSPrecomputed(const CKKSConfig &config)
       double ckks_scale_mantisa = std::frexp(ckks_scale, &ckks_scale_exponent);
 
       if (ckks_scale_exponent >= log_scale) {
-        scale_before_tile = ckks_scale_mantisa * scale_;
+        scale_before_tile = ckks_scale_mantisa * level_scale;
         log_scale_after_tile = ckks_scale_exponent - log_scale;
       } else {
         scale_before_tile = ckks_scale;
@@ -310,6 +314,55 @@ long double CKKSPrecomputed::get_ckks_scale(int level) const {
   return ckks_scale_[level];
 }
 
+void CKKSPrecomputed::make_tile_parameters(
+    long double ckks_scale, int level, double &scale_before_tile,
+    int64_t &log_scale_after_tile,
+    std::vector<int64_t> &r_mult_scale_after_tile) const {
+  const auto moduli_id = parameters_.get_moduli_id(level);
+  const auto chain_count = parameters_.get_chain_count(moduli_id, true);
+  const auto q = get_q(moduli_id);
+  const double level_scale = level_scale_[level];
+  const int log_scale = int(std::lround(std::log2(level_scale)));
+
+  int exponent;
+  const double mantissa = std::frexp(ckks_scale, &exponent);
+  if (exponent >= log_scale) {
+    scale_before_tile = mantissa * level_scale;
+    log_scale_after_tile = exponent - log_scale;
+  } else {
+    scale_before_tile = ckks_scale;
+    log_scale_after_tile = 0;
+  }
+
+  r_mult_scale_after_tile.assign(chain_count, 0);
+  for (int chain_index = 0; chain_index < chain_count; chain_index++) {
+    r_mult_scale_after_tile[chain_index] = r_ % q[chain_index];
+  }
+  const int64_t chunk_length = 60;
+  for (auto remaining = log_scale_after_tile; remaining > 0;
+       remaining -= chunk_length) {
+    int64_t partial_scale = 1L << std::min(chunk_length, remaining);
+    for (int chain_index = 0; chain_index < chain_count; chain_index++) {
+      r_mult_scale_after_tile[chain_index] =
+          modulus_multiply(r_mult_scale_after_tile[chain_index], partial_scale,
+                           q[chain_index]);
+    }
+  }
+}
+
+double CKKSPrecomputed::get_level_scale(int level) const {
+  return level_scale_[level];
+}
+
+long double CKKSPrecomputed::get_mult_scale(int level) const {
+  if (split_scale_) {
+    const auto front_prime = static_cast<long double>(
+        get_q(parameters_.get_moduli_id(level))[0]);
+    return ckks_scale_[level - 1] * front_prime / ckks_scale_[level];
+  }
+  return scale_ * std::sqrt(static_cast<long double>(deviation_[level - 1]));
+}
+
 double CKKSPrecomputed::get_scale_before_tile(int level) const {
   return scale_before_tile_[level];
 }
@@ -423,8 +476,15 @@ Multiplier *CKKSPrecomputed::make_level_down_multiplier_after_rescale(
   const auto destination_deviation = deviation_[destination_level];
   const auto deviation_diff =
       destination_deviation / std::sqrt(source_deviation);
-  const auto deviated_delta =
-      BigInt::from_double(std::round(scale_ * deviation_diff)) * r_;
+  double delta = scale_ * deviation_diff;
+  if (split_scale_) {
+    // rescaled source scale = S[src] / q_front(src)
+    const auto front_prime = static_cast<long double>(
+        get_q(parameters_.get_moduli_id(source_level))[0]);
+    delta = static_cast<double>(ckks_scale_[destination_level] * front_prime /
+                                ckks_scale_[source_level]);
+  }
+  const auto deviated_delta = BigInt::from_double(std::round(delta)) * r_;
 
   const auto destination_moduli_id =
       parameters_.get_moduli_id(destination_level);
@@ -445,7 +505,11 @@ Multiplier *CKKSPrecomputed::make_level_down_multiplier(int source_level,
   const auto deviation_diff = destination_deviation / source_deviation;
 
   double deviation_delta;
-  if (one_more_level_ && source_moduli_id == 0) {
+  if (split_scale_) {
+    deviation_delta = static_cast<double>(
+        static_cast<long double>(q_[source_moduli_id]) *
+        ckks_scale_[destination_level] / ckks_scale_[source_level]);
+  } else if (one_more_level_ && source_moduli_id == 0) {
     deviation_delta = scale_ * deviation_diff;
   } else {
     deviation_delta = q_[source_moduli_id] * deviation_diff;
@@ -486,7 +550,7 @@ Multiplier *CKKSPrecomputed::make_add_multiplier(double value, int level) {
     deviation = *q / scale_;
   }
 
-  scale_modulo(scalar, value, scale_, deviation, q, chain_count);
+  scale_modulo(scalar, value, level_scale_[level], deviation, q, chain_count);
 
   for (int chain_index = 0; chain_index < chain_count; chain_index++) {
     multiplier->multiplier_.push_back(scalar[chain_index]);
@@ -506,7 +570,13 @@ Multiplier *CKKSPrecomputed::make_mult_multiplier(double value, int level) {
   const auto deviation = deviation_[level - 1];
   auto scalar = new int64_t[chain_count];
 
-  scale_enter_modulo(scalar, value, scale_, deviation, r_, q, chain_count);
+  if (split_scale_) {
+    scale_enter_modulo(scalar, value,
+                       static_cast<double>(get_mult_scale(level)), 1.0, r_, q,
+                       chain_count);
+  } else {
+    scale_enter_modulo(scalar, value, scale_, deviation, r_, q, chain_count);
+  }
 
   for (int chain_index = 0; chain_index < chain_count; chain_index++) {
     multiplier->multiplier_.push_back(scalar[chain_index]);

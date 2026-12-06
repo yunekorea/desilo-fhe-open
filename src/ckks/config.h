@@ -30,6 +30,8 @@ struct CKKSConfig {
   static CKKSConfig from_slot_count_and_max_level(int slot_count,
                                                   int max_level);
   static CKKSConfig for_bootstrap();
+  // Matches commercial desilofhe `Engine(use_bootstrap_to_14_levels=True)`.
+  static CKKSConfig for_bootstrap_to_14_levels();
   static CKKSConfig for_sparse_bootstrap(int slot_count);
 };
 

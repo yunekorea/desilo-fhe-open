@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "arithmetic/arithmetic.h"
 #include "ckks/core.h"
 #include "ckks/encode.h"
@@ -38,7 +39,12 @@ CKKSCore::convert_plaintext_to_double(UnitPlaintext *input) {
     UnitPlaintext *prev_rescaled = nullptr;
     while (parameters_.can_rescale_from(rescaled->moduli_id_)) {
       auto ckks_scale = get_rescaled_scale(rescaled);
-      if (ckks_scale <= precomputed_.scale_) {
+      const auto level_scale =
+          parameters_.has_split_scale()
+              ? precomputed_.get_level_scale(
+                    std::min<int>(rescaled->level_, parameters_.get_full_level()))
+              : precomputed_.scale_;
+      if (ckks_scale <= level_scale) {
         break;
       }
 

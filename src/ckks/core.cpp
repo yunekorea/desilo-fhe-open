@@ -207,8 +207,12 @@ UnitCiphertext *CKKSCore::multiply(UnitCiphertext *ciphertext, double value) {
   int polynomial_count = ciphertext->polynomial_count();
   const auto rescaled_scale = get_rescaled_scale(ciphertext);
 
+  const long double multiplied_scale =
+      parameters_.has_split_scale()
+          ? rescaled_scale * precomputed_.get_mult_scale(level)
+          : rescaled_scale * rescaled_scale;
   auto rescaled = allocate_text<UnitCiphertext>(
-      flag, next_moduli_id, polynomial_count, rescaled_scale * rescaled_scale);
+      flag, next_moduli_id, polynomial_count, multiplied_scale);
 
   for (int polynomial_index = 0; polynomial_index < polynomial_count;
        polynomial_index++) {
@@ -747,7 +751,9 @@ template <class T> T *CKKSCore::level_down_after_rescale(T *text, int level) {
   const auto destination_deviation = precomputed_.deviation_[level];
   const long double scale = precomputed_.scale_;
 
-  long double default_scale = destination_deviation * scale * scale;
+  long double default_scale = parameters_.has_split_scale()
+                                  ? precomputed_.get_ckks_scale(level)
+                                  : destination_deviation * scale * scale;
 
   auto level_down_multiplier =
       precomputed_.make_level_down_multiplier_after_rescale(source_level,
@@ -792,7 +798,9 @@ template <class T> T *CKKSCore::level_down(T *text, int level) {
   const auto destination_deviation = precomputed_.deviation_[level];
   const long double scale = precomputed_.scale_;
 
-  long double default_scale = destination_deviation * scale * scale;
+  long double default_scale = parameters_.has_split_scale()
+                                  ? precomputed_.get_ckks_scale(level)
+                                  : destination_deviation * scale * scale;
 
   auto level_down_multiplier =
       precomputed_.make_level_down_multiplier(source_level, level);
@@ -1088,9 +1096,13 @@ UnitCiphertext *CKKSCore::make_signed_tile(UnitCiphertext *ciphertext) {
   int moduli_id = to_moduli_id(parameters_.get_max_key_switching_level());
   const int polynomial_count = 2;
 
-  auto tiled =
-      allocate_text<UnitCiphertext>(flag, moduli_id, polynomial_count,
-                                    precomputed_.scale_ * precomputed_.scale_);
+  const long double tiled_scale =
+      parameters_.has_split_scale()
+          ? precomputed_.get_ckks_scale(
+                parameters_.get_max_key_switching_level())
+          : precomputed_.scale_ * precomputed_.scale_;
+  auto tiled = allocate_text<UnitCiphertext>(flag, moduli_id,
+                                             polynomial_count, tiled_scale);
 
   const auto [x0, x1] = get_duo_polynomials(ciphertext);
   const auto [y0, y1] = get_duo_polynomials(tiled);
@@ -1110,7 +1122,8 @@ UnitCiphertext *CKKSCore::make_signed_tile(UnitCiphertext *ciphertext) {
 }
 
 int64_t CKKSCore::get_mod_raise_ratio() {
-  const double scale = precomputed_.scale_;
+  const double scale = precomputed_.get_level_scale(
+      parameters_.get_max_key_switching_level());
   const auto [log_slot_count, log_coeff_count, special_prime] = get_parameter();
   const double partial_sum_ratio = 1 << (log_coeff_count - log_slot_count - 1);
   const double base_prime = static_cast<double>(parameters_.get_base_prime());
@@ -1119,7 +1132,8 @@ int64_t CKKSCore::get_mod_raise_ratio() {
 }
 
 int64_t CKKSCore::get_normalize_ratio() {
-  const double scale = precomputed_.scale_;
+  const double scale = precomputed_.get_level_scale(
+      parameters_.get_max_key_switching_level());
   const double base_prime = static_cast<double>(parameters_.get_base_prime());
   return static_cast<int64_t>(std::round(base_prime / scale));
 }

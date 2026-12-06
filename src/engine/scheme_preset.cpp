@@ -13,7 +13,9 @@ std::map<SchemePreset, std::tuple<int, int, int, bool, bool, bool>>
         {SchemePreset::CKKS_40_60_DEFAULT_ENGINE_TEST,
          {40, 40, 60, false, true, true}},
         {SchemePreset::CKKS_54_60_BOOTSTRAP_ENGINE_TEST,
-         {54, 54, 60, true, true, true}}};
+         {54, 54, 60, true, true, true}},
+        {SchemePreset::CKKS_40_54_60_BOOTSTRAP_TO_14_LEVELS,
+         {40, 40, 60, true, false, false}}};
 
 namespace scheme_preset {
 
@@ -39,6 +41,16 @@ bool get_use_one_more_level(const SchemePreset scheme_preset) {
 
 bool get_use_engine_test(const SchemePreset scheme_preset) {
   return std::get<5>(scheme_preset_parameters[scheme_preset]);
+}
+
+int get_bootstrap_prime_count(const SchemePreset scheme_preset) {
+  return scheme_preset == SchemePreset::CKKS_40_54_60_BOOTSTRAP_TO_14_LEVELS
+             ? 15
+             : 0;
+}
+
+int get_bootstrap_prime_bit_length(const SchemePreset scheme_preset) {
+  return get_bootstrap_prime_count(scheme_preset) > 0 ? 54 : 0;
 }
 
 }

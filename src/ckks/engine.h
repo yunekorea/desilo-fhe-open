@@ -1,4 +1,5 @@
 #include <complex>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <string>
@@ -46,6 +47,19 @@ public:
   SmallBootstrapKey *create_small_bootstrap_key(SecretKey *secret_key);
   BootstrapKey *create_bootstrap_key(SecretKey *secret_key, int stage_count,
                                      const std::string &size);
+
+  // Containers with the shape and metadata of the matching create_* result,
+  // built without a secret key. Their polynomial contents are left for the
+  // caller to fill, e.g. from keys generated and serialized elsewhere; a
+  // server that only evaluates never needs the secret key.
+  RelinearizationKey *allocate_relinearization_key();
+  ConjugationKey *allocate_conjugation_key();
+  FixedRotationKey *allocate_fixed_rotation_key(int delta, int level,
+                                                bool normalize_by_slot_count);
+  SmallBootstrapKey *allocate_small_bootstrap_key();
+  BootstrapKey *allocate_bootstrap_key(int stage_count,
+                                       const std::string &size);
+  Ciphertext *allocate_ciphertext(int level, bool complex = false);
 
   UnitPlaintext *encode_unit(std::vector<double> &input);
   UnitPlaintext *encode_unit(std::vector<double> &input, int level);
@@ -504,6 +518,11 @@ public:
   Ciphertext *sum_2d(Ciphertext *ciphertext, RotationKey *rotation_key);
   Ciphertext *stack_by_row(std::vector<Ciphertext *> &ciphertexts);
 
+  // Split-scale (14-level) preset helpers: integer factor that lifts the
+  // level-0 scale to the bootstrap scale before mod raise, and the factor
+  // folded into the last SlotToCoeff stage to land on the user scale.
+  int64_t get_split_mod_raise_prescale() const;
+  double get_split_bootstrap_output_factor() const;
   std::pair<int, int> get_bootstrap_stage_levels(int stage_count) const;
   int get_slot_count() const { return core_->get_slot_count(); };
   int get_coeff_count() const { return core_->get_coeff_count(); };
@@ -516,6 +535,16 @@ private:
   CKKSEngine(CKKSCore *core);
 
   SecretKey *create_sparse_secret_key();
+
+  // Bootstrap key layout shared by create_bootstrap_key and
+  // allocate_bootstrap_key; the callbacks supply the actual keys.
+  BootstrapKey *make_bootstrap_key_(
+      const std::string &function_name, int stage_count,
+      const std::string &size,
+      const std::function<FixedRotationKey *(int delta, int level,
+                                             bool normalize_by_slot_count)>
+          &make_rotation_key,
+      const std::function<SmallBootstrapKey *()> &make_small_bootstrap_key);
 
   std::vector<Data *> temp_data_;
   std::vector<TextInterface *> temp_text_;
@@ -798,7 +827,8 @@ private:
               T *bootstrap_key, int delta);
   PlainMatrix *make_bootstrap_stage(
       const std::vector<std::vector<std::complex<double>>> &twiddles,
-      int rotate_count, int level, int inner_loop_shift);
+      int rotate_count, int level, int inner_loop_shift,
+      long double custom_scale = 0, double value_factor = 1.0);
   UnitCiphertext *multiply_for_butterfly(UnitCiphertext *unit_ciphertext,
                                          UnitPlaintext *unit_plaintext);
   UnitCiphertext *
@@ -891,6 +921,9 @@ private:
   void require_rotate_sum_(const std::string &function_name,
                            Ciphertext *ciphertext, RotationKey *rotation_key);
 
+  void validate_key_level(const std::string &function_name, int level);
+  // Default level for secret/public keys: the full chain for split presets.
+  int get_default_key_level() const;
   int get_max_key_switching_level() const;
 
   std::unique_ptr<CKKSCore> core_;

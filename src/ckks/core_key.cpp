@@ -255,6 +255,41 @@ ConjugationKey *CKKSCore::create_conjugation_key(SecretKey *secret_key,
   return conjugation_key;
 }
 
+KeySwitchingKey *CKKSCore::allocate_key_switching_key(int level) {
+  const DataFlag flag = DataFlag::NTT_FORM | DataFlag::INCLUDE_SPECIAL;
+  const int moduli_id = to_moduli_id(level);
+  const int polynomial_count = get_partitions(moduli_id).size() * 2;
+
+  return allocate_data<KeySwitchingKey>(flag, moduli_id, polynomial_count);
+}
+
+RelinearizationKey *CKKSCore::allocate_relinearization_key(int level) {
+  return new RelinearizationKey(allocate_key_switching_key(level));
+}
+
+ConjugationKey *CKKSCore::allocate_conjugation_key(int level) {
+  const auto delta = -1;
+  auto [permutation, sign] = precomputed_.make_permutation_parameters(delta);
+
+  return new ConjugationKey(allocate_key_switching_key(level), permutation,
+                            sign);
+}
+
+FixedRotationKey *CKKSCore::allocate_fixed_rotation_key(int level, int delta) {
+  auto [permutation, sign] = precomputed_.make_permutation_parameters(delta);
+
+  return new FixedRotationKey(allocate_key_switching_key(level), permutation,
+                              sign, delta);
+}
+
+UnitCiphertext *CKKSCore::allocate_ciphertext(int level, DataFlag flag) {
+  const int polynomial_count = 2;
+
+  return allocate_text<UnitCiphertext>(flag, to_moduli_id(level),
+                                       polynomial_count,
+                                       get_ckks_scale(level));
+}
+
 RotationKey *CKKSCore::create_rotation_key(SecretKey *secret_key, int level) {
   const auto coeff_count = precomputed_.coeff_count_;
   const auto half_coeff_count = coeff_count / 2;

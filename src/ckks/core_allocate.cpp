@@ -81,7 +81,8 @@ Polynomial *CKKSCore::allocate_extended_polynomial(int moduli_id) {
 
 Polynomial *CKKSCore::allocate_mrs_polynomial() {
   int moduli_id = 0;
-  int chain_count = precomputed_.special_prime_count_;
+  // One limb per prime of the largest key-switching partition.
+  int chain_count = parameters_.get_partition_size();
   auto flag = DataFlag::NONE;
   return allocate_polynomial_(moduli_id, chain_count, flag);
 }

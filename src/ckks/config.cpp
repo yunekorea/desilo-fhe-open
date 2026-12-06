@@ -77,6 +77,12 @@ int CKKSConfig::get_small_prime_count() const {
 
   int small_prime_bit_length =
       scheme_preset::get_small_prime_bit_length(scheme_preset_);
+  const int bootstrap_prime_count =
+      scheme_preset::get_bootstrap_prime_count(scheme_preset_);
+  if (bootstrap_prime_count > 0) {
+    // Fixed layout: 15 bootstrap primes followed by 15 user primes.
+    return bootstrap_prime_count + 15;
+  }
   maximum_q_bits -= 60 * (1 + special_prime_count_);
   auto small_prime_count = maximum_q_bits / small_prime_bit_length;
 
@@ -188,6 +194,14 @@ CKKSConfig CKKSConfig::from_slot_count_and_max_level(int slot_count,
 CKKSConfig CKKSConfig::for_bootstrap() {
   CKKSConfig config = CKKSConfig::from_tier("gold");
   config.scheme_preset_ = SchemePreset::CKKS_54_60_BOOTSTRAP;
+
+  return config;
+}
+
+CKKSConfig CKKSConfig::for_bootstrap_to_14_levels() {
+  CKKSConfig config = CKKSConfig::from_tier("gold");
+  config.scheme_preset_ = SchemePreset::CKKS_40_54_60_BOOTSTRAP_TO_14_LEVELS;
+  config.max_level_ = 14;
 
   return config;
 }

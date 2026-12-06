@@ -31,13 +31,16 @@ DoublePolynomial *CKKSCore::encode_to_double_(T &input, double scale) {
 
 template <typename T>
 UnitPlaintext *CKKSCore::encode_polynomial(T &input, int level,
-                                           bool include_special) {
+                                           bool include_special,
+                                           long double custom_ckks_scale) {
   auto moduli_id = to_moduli_id(level);
   const auto codec_coeff_count = precomputed_.codec_coeff_count_;
   const auto coeff_count = precomputed_.coeff_count_;
   auto chain_count = parameters_.get_chain_count(moduli_id, include_special);
   const auto scale = precomputed_.scale_;
-  const auto ckks_scale = precomputed_.get_ckks_scale(level);
+  const bool use_custom_scale = custom_ckks_scale > 0;
+  const auto ckks_scale = use_custom_scale ? custom_ckks_scale
+                                           : precomputed_.get_ckks_scale(level);
   auto q = precomputed_.get_q(moduli_id);
 
   DataFlag flag = get_complex_flag<T>();
@@ -54,6 +57,12 @@ UnitPlaintext *CKKSCore::encode_polynomial(T &input, int level,
 
   double scale_before_tile = precomputed_.get_scale_before_tile(level);
   int64_t log_scale_after_tile = precomputed_.get_log_scale_after_tile(level);
+  std::vector<int64_t> custom_r_mult_scale_after_tile;
+  if (use_custom_scale) {
+    precomputed_.make_tile_parameters(ckks_scale, level, scale_before_tile,
+                                      log_scale_after_tile,
+                                      custom_r_mult_scale_after_tile);
+  }
 
   const auto flexible_chain_scale_bit =
       parameters_.get_flexible_chain_scale_bit(moduli_id);
@@ -62,7 +71,7 @@ UnitPlaintext *CKKSCore::encode_polynomial(T &input, int level,
 
   bool max_level_in_one_more_level = false;
 
-  if (precomputed_.one_more_level_ && moduli_id == 0 &&
+  if (!use_custom_scale && precomputed_.one_more_level_ && moduli_id == 0 &&
       (ckks_scale >= p1 * scale)) {
 
     if (flexible_chain_scale_bit == 0) {
@@ -99,7 +108,8 @@ UnitPlaintext *CKKSCore::encode_polynomial(T &input, int level,
   }
 
   const auto r_mult_scale_after_tile =
-      precomputed_.get_r_mult_scale_after_tile(level);
+      use_custom_scale ? custom_r_mult_scale_after_tile.data()
+                       : precomputed_.get_r_mult_scale_after_tile(level);
 
   if ((q[0] & 1) == 0) {
     auto flexible_q = q[0];
@@ -185,6 +195,20 @@ UnitPlaintext *CKKSCore::encode(std::vector<double> &input, int level,
 UnitPlaintext *CKKSCore::encode(std::vector<std::complex<double>> &input,
                                 int level, bool include_special) {
   return encode(input.data(), level, include_special);
+}
+
+UnitPlaintext *
+CKKSCore::encode_with_scale(std::vector<std::complex<double>> &input,
+                            int level, bool include_special,
+                            long double ckks_scale) {
+  const auto slot_count = precomputed_.slot_count_;
+  auto input_polynomial = allocate_complex_double_polynomial(slot_count);
+  std::memcpy(input_polynomial->buffer_, input.data(),
+              sizeof(std::complex<double>) * slot_count);
+  auto encoded = encode_polynomial(input_polynomial, level, include_special,
+                                   ckks_scale);
+  release(input_polynomial);
+  return encoded;
 }
 
 UnitPlaintext *CKKSCore::encode_imaginary(int64_t input, int level) {

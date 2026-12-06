@@ -10,6 +10,17 @@ UnitCiphertext *CKKSEngine::mod_raise_(UnitCiphertext *unit_ciphertext,
           {Requirement::DUO, Requirement::INTT, Requirement::LEVEL_ZERO});
 #endif
   auto rescaled = rescale_(unit_ciphertext, for_ciphertext);
+  if (parameters_.has_split_scale()) {
+    // Lift the 40-bit user scale to the 54-bit bootstrap scale modulo the base
+    // prime (exact integer multiply; I * base wraps out).
+    auto lifted = core_->multiply(rescaled, get_split_mod_raise_prescale());
+    if (for_ciphertext) {
+      temp_data_.push_back(rescaled);
+    } else {
+      delete rescaled;
+    }
+    rescaled = lifted;
+  }
 
   auto switched_to_sparse =
       core_->switch_key(rescaled, small_bootstrap_key->to_sparse_);

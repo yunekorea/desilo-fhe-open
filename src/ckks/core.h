@@ -52,6 +52,15 @@ public:
                                             SecretKey *secret_key_to,
                                             int level);
 
+  // Containers with the shape and metadata of the matching create_* result,
+  // built without a secret key. The polynomial contents are left for the
+  // caller to fill, e.g. from key material serialized elsewhere.
+  KeySwitchingKey *allocate_key_switching_key(int level);
+  RelinearizationKey *allocate_relinearization_key(int level);
+  ConjugationKey *allocate_conjugation_key(int level);
+  FixedRotationKey *allocate_fixed_rotation_key(int level, int delta);
+  UnitCiphertext *allocate_ciphertext(int level, DataFlag flag);
+
   UnitPlaintext *encode(double *input, int level, bool include_special);
   UnitPlaintext *encode(std::complex<double> *input, int level,
                         bool include_special);
@@ -59,6 +68,10 @@ public:
                         bool include_special);
   UnitPlaintext *encode(std::vector<std::complex<double>> &input, int level,
                         bool include_special);
+  // Encode at `level` with an explicit ckks scale instead of the level default.
+  UnitPlaintext *encode_with_scale(std::vector<std::complex<double>> &input,
+                                   int level, bool include_special,
+                                   long double ckks_scale);
 
   UnitPlaintext *encode_imaginary(int64_t input, int level);
 
@@ -178,6 +191,9 @@ public:
 
   UnitCiphertext *make_signed_tile(UnitCiphertext *ciphertext);
   int64_t get_mod_raise_ratio();
+  long double get_ckks_scale(int level) const {
+    return precomputed_.get_ckks_scale(level);
+  };
   int64_t get_normalize_ratio();
 
   int get_slot_count() const { return precomputed_.slot_count_; };
@@ -227,7 +243,8 @@ private:
   DoublePolynomial *encode_to_double_(T &input, double deviation);
   template <typename T> DataFlag get_complex_flag();
   template <typename T>
-  UnitPlaintext *encode_polynomial(T &input, int level, bool include_special);
+  UnitPlaintext *encode_polynomial(T &input, int level, bool include_special,
+                                   long double custom_ckks_scale = 0);
   std::tuple<DoublePolynomial *, long double>
   convert_plaintext_to_double(UnitPlaintext *input);
   template <typename T>

@@ -36,6 +36,12 @@ struct CKKSParameters {
   bool get_use_bootstrap() const;
   bool get_use_one_more_level() const;
   bool get_use_engine_test() const;
+  int get_bootstrap_prime_count() const;
+  // True when bootstrap levels use a different nominal scale than user levels.
+  bool has_split_scale() const;
+  // Nominal scale of the prime dropped when rescaling at `level`.
+  double get_level_scale(int level) const;
+  std::vector<double> get_level_scales() const;
   int get_small_prime_count() const;
   int get_large_prime_count() const;
   int get_chain_count() const;
@@ -81,6 +87,12 @@ private:
 
   std::vector<uint64_t> q_;
   std::vector<long double> deviations_;
+  std::vector<double> level_scales_;
+  // Start index (in the full q chain) of each key-switching digit when the
+  // digits are not uniform; empty for uniform `special_prime_count` digits.
+  std::vector<int> partition_starts_;
+  int partition_end_(size_t index) const;
+  int first_partition_(int chain_offset) const;
 
   std::map<int, int> moduli_ids_;
 
@@ -115,6 +127,10 @@ private:
   std::map<int, int> ntt_flexible_chain_counts_;
 
   int get_partition_count_(int moduli_id) const;
+
+public:
+  // Number of q primes per key-switching partition (digit).
+  int get_partition_size() const;
 };
 
 std::ostream &operator<<(std::ostream &ostream, const CKKSParameters &config);

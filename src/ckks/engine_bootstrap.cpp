@@ -1,3 +1,4 @@
+#include <cmath>
 #include "arithmetic/arithmetic.h"
 #include "arithmetic/pi.h"
 #include "ckks/engine.h"
@@ -7,7 +8,8 @@ namespace desilo::fhe {
 
 PlainMatrix *CKKSEngine::make_bootstrap_stage(
     const std::vector<std::vector<std::complex<double>>> &twiddles,
-    int rotate_count, int level, int inner_loop_shift) {
+    int rotate_count, int level, int inner_loop_shift, long double custom_scale,
+    double value_factor) {
   auto stage = new PlainMatrix();
 
   const int twiddle_count = twiddles.size();
@@ -56,7 +58,16 @@ PlainMatrix *CKKSEngine::make_bootstrap_stage(
           twiddles[positive_modulo(twiddle_index, twiddle_count)], -delta);
 
       bool include_special = true;
-      auto encoded = core_->encode(twiddle_factor, level, include_special);
+      UnitPlaintext *encoded;
+      if (custom_scale > 0) {
+        for (auto &value : twiddle_factor) {
+          value *= value_factor;
+        }
+        encoded = core_->encode_with_scale(twiddle_factor, level,
+                                           include_special, custom_scale);
+      } else {
+        encoded = core_->encode(twiddle_factor, level, include_special);
+      }
       auto rescaled = rescale(encoded);
       auto ntt_form = ntt(rescaled);
       stage->encoded_diagonals_[outer_loop_index][inner_loop_index] = ntt_form;
@@ -77,8 +88,27 @@ CKKSEngine::make_coeff_to_slot_stages(int stage_count, int inner_loop_shift,
 
   std::vector<PlainMatrix *> stages;
 
-  const auto twiddles =
+  auto twiddles =
       get_coeff_to_slot_twiddles(slot_count, log_slot_count, stage_count);
+
+  if (parameters_.has_split_scale() && stage_count > 1) {
+    // The split preset extracts the decimal part directly, which amplifies
+    // CoeffToSlot error by ROUND_BOUND. Spread the 1 / (2 * slots * 28)
+    // normalization over all stages instead of the last one so the small
+    // twiddles do not lose ~21 bits of plaintext precision.
+    const double normalization = 2.0 * slot_count * ROUND_BOUND;
+    const double per_stage = std::pow(normalization, -1.0 / stage_count);
+    for (int stage_index = 0; stage_index < stage_count; stage_index++) {
+      const double factor = stage_index == stage_count - 1
+                                ? per_stage * normalization
+                                : per_stage;
+      for (auto &diagonal : twiddles[stage_index]) {
+        for (auto &value : diagonal) {
+          value *= factor;
+        }
+      }
+    }
+  }
 
   auto rotate_count = slot_count;
   for (int stage_index = 0; stage_index < stage_count; stage_index++) {
@@ -109,8 +139,21 @@ CKKSEngine::make_slot_to_coeff_stages(int stage_count, int inner_loop_shift,
   for (int stage_index = 0; stage_index < stage_count; stage_index++) {
     const int log_radix_count = get_slot_to_coeff_log_radix_count(
         stage_index, stage_count, log_slot_count);
+    long double custom_scale = 0;
+    double value_factor = 1.0;
+    if (parameters_.has_split_scale() && stage_index == stage_count - 1) {
+      // Last stage crosses from the 54-bit bootstrap levels to the 40-bit
+      // user levels: pick the plaintext scale so that
+      // (S[level] / q) * (pt_scale / q) == S[level - 1].
+      const long double q = static_cast<long double>(
+          parameters_.get_moduli(parameters_.get_moduli_id(level))[0]);
+      custom_scale = core_->get_ckks_scale(level - 1) * q * q /
+                     core_->get_ckks_scale(level);
+      value_factor = get_split_bootstrap_output_factor();
+    }
     stages.push_back(make_bootstrap_stage(twiddles[stage_index], rotate_count,
-                                          level, inner_loop_shift));
+                                          level, inner_loop_shift,
+                                          custom_scale, value_factor));
     rotate_count <<= log_radix_count;
     level -= 1;
   }
@@ -127,6 +170,36 @@ CKKSEngine::get_bootstrap_stage_levels(int stage_count) const {
       mod_raised_level - stage_count - levels_for_eval_round;
 
   return {coeff_to_slot_stage_level, slot_to_coeff_stage_level};
+}
+
+int64_t CKKSEngine::get_split_mod_raise_prescale() const {
+  const long double q0 =
+      parameters_.get_moduli(parameters_.get_moduli_id(0))[0];
+  const long double rescaled_level0_scale = core_->get_ckks_scale(0) / q0;
+  const long double bootstrap_scale =
+      parameters_.get_level_scale(get_max_key_switching_level());
+  return static_cast<int64_t>(
+      std::llround(bootstrap_scale / rescaled_level0_scale));
+}
+
+double CKKSEngine::get_split_bootstrap_output_factor() const {
+  // After mod raise the slots hold (m * R0 * k / base) * rho + I with
+  // rho = ratio * partial * base / Delta^2. The decimal part therefore
+  // carries m scaled by R0 * k * rho / base; undo that.
+  const long double base_prime = parameters_.get_base_prime();
+  const long double q0 =
+      parameters_.get_moduli(parameters_.get_moduli_id(0))[0];
+  const long double rescaled_level0_scale = core_->get_ckks_scale(0) / q0;
+  const long double bootstrap_scale =
+      parameters_.get_level_scale(get_max_key_switching_level());
+  const long double partial_sum_ratio =
+      1 << (parameters_.get_log_coeff_count() -
+            parameters_.get_log_slot_count() - 1);
+  const long double ratio = core_->get_mod_raise_ratio();
+  const long double rho =
+      ratio * partial_sum_ratio * base_prime / (bootstrap_scale * bootstrap_scale);
+  const long double k = get_split_mod_raise_prescale();
+  return static_cast<double>(base_prime / (rescaled_level0_scale * k * rho));
 }
 
 std::vector<int> CKKSEngine::make_partial_sum_deltas() {
@@ -717,6 +790,11 @@ UnitCiphertext *CKKSEngine::bootstrap(UnitCiphertext *unit_ciphertext,
                                       int stage_count) {
   const std::string function_name =
       "Bootstrap Unit Ciphertext With Rotation Key";
+  if (parameters_.has_split_scale()) {
+    throw std::runtime_error(function_name +
+                             ": not supported for the 14-level preset; use a "
+                             "bootstrap key.");
+  }
   require_bootstrap_(function_name, unit_ciphertext, relinearization_key,
                      conjugation_key, rotation_key, small_bootstrap_key,
                      stage_count);
@@ -809,6 +887,26 @@ UnitCiphertext *CKKSEngine::bootstrap(UnitCiphertext *unit_ciphertext,
 
   if (log_slot_count != log_coeff_count - 1) {
     partial_sum_inplace(raised, bootstrap_key);
+  }
+
+  if (parameters_.has_split_scale()) {
+    // The output must land on the 40-bit user scale, which cannot be reached
+    // from raised - StC(round) without losing ~26 bits on the large integer
+    // part. Instead run SlotToCoeff on the decimal part only; its last stage
+    // folds in the normalization and crosses to the user scale.
+    auto [slot_real, slot_imag] =
+        coeff_to_slot(raised, conjugation_key, bootstrap_key);
+    auto decimal_real = modulo(slot_real, relinearization_key);
+    auto decimal_imag = modulo(slot_imag, relinearization_key);
+    auto bootstrapped = slot_to_coeff(decimal_real, decimal_imag,
+                                      conjugation_key, bootstrap_key);
+    delete leveled_down;
+    delete raised;
+    delete slot_real;
+    delete slot_imag;
+    delete decimal_real;
+    delete decimal_imag;
+    return bootstrapped;
   }
 
   auto [slot_real, slot_imag] =

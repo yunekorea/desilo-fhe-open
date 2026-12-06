@@ -52,6 +52,9 @@ public:
   std::vector<std::complex<double>> ifft_twiddle_factor_;
 
   const std::vector<double> deviation_;
+  // Nominal scale per level (constant unless the preset splits the chain).
+  const std::vector<double> level_scale_;
+  const bool split_scale_;
 
   const uint64_t *get_pre_permutation() const;
   const uint64_t *get_post_permutation() const;
@@ -71,9 +74,18 @@ public:
   const int64_t *get_rescale_scale(int moduli_id) const;
   long double get_rescaled_scale(long double scale, int moduli_id) const;
   long double get_ckks_scale(int level) const;
+  double get_level_scale(int level) const;
+  // Scale given to a constant that multiplies a ciphertext rescaled from
+  // `level`, so that the product lands on the default scale of level - 1.
+  long double get_mult_scale(int level) const;
   double get_scale_before_tile(int level) const;
   int64_t get_log_scale_after_tile(int level) const;
   const int64_t *get_r_mult_scale_after_tile(int level) const;
+  // Tile split of an arbitrary ckks scale at `level` (no one-more-level).
+  void make_tile_parameters(long double ckks_scale, int level,
+                            double &scale_before_tile,
+                            int64_t &log_scale_after_tile,
+                            std::vector<int64_t> &r_mult_scale_after_tile) const;
 
   CKKSPartitionParameters
   make_partition_parameters(const Partition &partition) const;

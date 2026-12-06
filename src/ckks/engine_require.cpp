@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ckks/engine.h"
 #include "data/data.h"
 #include "util/string_transform.h"
@@ -952,10 +953,22 @@ void CKKSEngine::validate_target_level(const std::string &function_name,
   }
 }
 
+void CKKSEngine::validate_key_level(const std::string &function_name,
+                                    int level) {
+  // Split-scale presets keep keys on the full chain above max_level.
+  const int max_level =
+      std::max(get_max_level(), get_max_key_switching_level());
+  if (level < 0 || level > max_level) {
+    throw std::runtime_error(function_name +
+                             ": the target level cannot be reached with the "
+                             "current engine parameters.");
+  }
+}
+
 void CKKSEngine::validate_target_level(const std::string &function_name,
                                        const std::initializer_list<Data *> keys,
                                        int level) {
-  validate_target_level(function_name, level);
+  validate_key_level(function_name, level);
 
   for (auto &key : keys) {
     if (key->level_ < level) {
