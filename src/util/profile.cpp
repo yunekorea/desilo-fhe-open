@@ -15,6 +15,9 @@ std::map<std::string, PhaseStats> stats_;
 std::vector<std::string> order_;
 std::chrono::steady_clock::time_point phase_start_ =
     std::chrono::steady_clock::now();
+std::mutex memory_mutex_;
+MemoryStats memory_;
+std::map<int, int64_t> live_by_chains_;
 
 PhaseStats &current_() {
   auto it = stats_.find(phase_);
@@ -40,6 +43,40 @@ void reset() {
   order_.clear();
   phase_ = "other";
   phase_start_ = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> memory_lock(memory_mutex_);
+  memory_.baseline = memory_.live;
+  memory_.peak = memory_.live;
+  memory_.peak_phase = phase_;
+  memory_.peak_by_chains = live_by_chains_;
+}
+
+void memory_add(int64_t bytes, int chains) {
+  int64_t live;
+  {
+    std::lock_guard<std::mutex> lock(memory_mutex_);
+    memory_.live += bytes;
+    live_by_chains_[chains] += bytes;
+    live = memory_.live;
+    if (bytes > 0 && live > memory_.peak) {
+      memory_.peak = live;
+      memory_.peak_phase = phase_;
+      memory_.peak_by_chains = live_by_chains_;
+    }
+  }
+  // Never hold memory_mutex_ while taking mutex_ (reset() takes them in the
+  // other order).
+  if (bytes > 0) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto &phase = current_();
+    if (live > phase.peak_live) {
+      phase.peak_live = live;
+    }
+  }
+}
+
+MemoryStats memory() {
+  std::lock_guard<std::mutex> lock(memory_mutex_);
+  return memory_;
 }
 
 void set_phase(const std::string &phase) {

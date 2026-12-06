@@ -1,37 +1,37 @@
-THOR bootstrap profile: input level 0 -> 14, N=65536, 1 thread, 45.31 s total
+THOR bootstrap profile: input level 0 -> 14, N=65536, 1 thread, 46.08 s total
 output byte-identical to /mnt/nvmf/THOR_test/THOR/bs_capture/open_rep/open_0001.bin: yes
 
 phase            time s | NTT/INTT limbs mod-mult limbs mod-add limbs automorphism limbs   copy limbs  other limbs |    rd GiB    wr GiB
 1 level_down       0.00 |            0            0            0            0            4            0 |      0.00      0.00
 2 mod_raise        0.75 |          330         2070          734            0           64            0 |      1.92      1.56
-4 CoeffToSlot     14.49 |         3349        50851        36790         3484          368            0 |     80.63     46.31
-5 EvalMod         23.72 |        10432        56116        57020            0         3454            0 |     73.76     62.02
-6 SlotToCoeff      6.35 |         1344        22366        16439         2188          196            0 |     36.30     20.77
+4 CoeffToSlot     14.75 |         3349        50851        36790         3484          368            0 |     80.63     46.31
+5 EvalMod         24.10 |        10432        56116        57020            0         3454            0 |     73.76     62.02
+6 SlotToCoeff      6.49 |         1344        22366        16439         2188          196            0 |     36.30     20.77
 
 per kernel (whole bootstrap)
 kernel                 class            calls      limbs   rd limbs   wr limbs    time s
 add_scalar             mod-add             30        706        706        706      0.06
 add_tiled              mod-add            344       8206       8550       8206      0.40
-automorphism           automorphism       210       5672       5672       5672      1.51
+automorphism           automorphism       210       5672       5672       5672      1.50
 copy                   copy              1299       4038       4038       4038      0.41
 get_rounder            mod-add            344        344        344        344      0.03
-intt                   NTT/INTT           182       4592       4592       4592      5.33
+intt                   NTT/INTT           182       4592       4592       4592      5.35
 make_signed            mod-add              2          2          2          2      0.00
-make_unsigned          mod-add             90       2090       2090       2090      0.31
-mont_add               mod-add           1163      30342      60684      30342      2.88
-mont_enter             mod-mult           722      17485      17485      17485      2.00
+make_unsigned          mod-add             90       2090       2090       2090      0.28
+mont_add               mod-add           1163      30342      60684      30342      2.96
+mont_enter             mod-mult           722      17485      17485      17485      2.16
 mont_enter_exit        mod-mult           182       4592       4592       4592      0.73
-mont_enter_tiled       mod-mult           277       7834        277       7834      0.90
-mont_enter_tiled_add   mod-mult          1537      26671      28208      26671      2.95
-mont_mult              mod-mult          1142      30428      60856      30428      4.54
-mont_mult_add          mod-mult          1208      34828     104484      34828      4.69
+mont_enter_tiled       mod-mult           277       7834        277       7834      0.96
+mont_enter_tiled_add   mod-mult          1537      26671      28208      26671      2.98
+mont_mult              mod-mult          1142      30428      60856      30428      4.68
+mont_mult_add          mod-mult          1208      34828     104484      34828      4.84
 mont_sub               mod-add             28        672       1344        672      0.09
 mont_sub_enter         mod-mult           901        901       1802        901      0.13
-mont_sub_tiled_enter   mod-mult           352       8664       9016       8664      0.91
+mont_sub_tiled_enter   mod-mult           352       8664       9016       8664      0.93
 ntt                    NTT/INTT           405      10863      10863      10863     12.99
-reduce_2q_to_q         mod-add           2252      60306      60306      60306      3.10
-sub_tiled              mod-add            344       8206       8550       8206      0.92
-tile_unsigned          mod-add              4        109          4        109      0.04
+reduce_2q_to_q         mod-add           2252      60306      60306      60306      3.21
+sub_tiled              mod-add            344       8206       8550       8206      0.94
+tile_unsigned          mod-add              4        109          4        109      0.03
 zero_fill              copy                12         48          0         48      0.01
 
 events per phase (count / limbs)
@@ -56,3 +56,18 @@ derived totals
   key-switch key read              20.57 GiB (42128 limbs)
   CtS/StC plaintext read            4.98 GiB (10206 limbs)
   kernel traffic, unfused         192.61 GiB read, 130.66 GiB write
+
+memory (live polynomial buffers)
+  relinearization + conjugation keys     0.51 GB
+  bootstrap key: key-switching keys     12.84 GB
+  bootstrap key: CtS/StC plaintexts      5.35 GB
+  input ciphertext                      0.002 GB
+  live before bootstrap (baseline)      18.71 GB
+  peak during bootstrap                 19.59 GB (in 4 CoeffToSlot)
+  working set = peak - baseline         0.879 GB
+  per phase peak working set:  1 level_down 0.002  2 mod_raise 0.138  4 CoeffToSlot 0.879  5 EvalMod 0.636  6 SlotToCoeff 0.661 GB
+  working set at the peak by polynomial size (beyond baseline):
+      2 residues/poly:    0.002 GB (2 polys of 1.00 MiB)
+     30 residues/poly:    0.031 GB (2 polys of 15.00 MiB)
+     31 residues/poly:    0.033 GB (2 polys of 15.50 MiB)
+     33 residues/poly:    0.813 GB (47 polys of 16.50 MiB)

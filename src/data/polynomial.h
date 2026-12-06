@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "util/profile.h"
+
 namespace desilo::fhe {
 
 template <typename T> struct PolynomialBaseInterface {
@@ -26,12 +28,16 @@ typedef PolynomialBaseInterface<int64_t> PolynomialInterface;
 template <typename T> struct PolynomialBase : PolynomialBaseInterface<T> {
   PolynomialBase(T *buffer, const DataFlag flag, int moduli_id, int coeff_count)
       : buffer_(buffer), flag_(flag), moduli_id_(moduli_id), chain_count_(1),
-        coeff_count_(coeff_count) {}
+        coeff_count_(coeff_count) {
+    track_memory_(1);
+  }
 
   PolynomialBase(std::vector<T *> &chains, const DataFlag flag, int moduli_id,
                  int coeff_count)
       : chains_(chains), flag_(flag), moduli_id_(moduli_id),
-        chain_count_(chains.size()), coeff_count_(coeff_count) {}
+        chain_count_(chains.size()), coeff_count_(coeff_count) {
+    track_memory_(1);
+  }
 
   PolynomialBase(const DataFlag flag, int moduli_id, int chain_count,
                  int coeff_count)
@@ -40,9 +46,22 @@ template <typename T> struct PolynomialBase : PolynomialBaseInterface<T> {
     for (int chain_index = 0; chain_index < chain_count; chain_index++) {
       chains_[chain_index] = new T[coeff_count];
     };
+    track_memory_(1);
+  }
+
+  // Owned bytes (buffer and/or chains) for the profiler's live-memory count.
+  void track_memory_(int sign) {
+#ifdef DESILO_FHE_PROFILE
+    const int64_t elements =
+        (buffer_ != nullptr ? coeff_count_ : 0) +
+        static_cast<int64_t>(chains_.size()) * coeff_count_;
+    profile::memory_add(sign * elements * static_cast<int64_t>(sizeof(T)),
+                        static_cast<int>(chains_.size()));
+#endif
   }
 
   virtual ~PolynomialBase() {
+    track_memory_(-1);
 
     if (buffer_ != nullptr) {
       delete[] buffer_;

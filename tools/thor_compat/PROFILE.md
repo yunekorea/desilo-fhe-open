@@ -61,6 +61,33 @@ slice (all digits of one residue) on chip can reuse the hoisted digits
 across the rotations of a stage, leaving key + plaintext as the dominant
 traffic.
 
+## Memory footprint
+
+Live polynomial memory, counted in the polynomial constructors/destructors
+(same result with 1 and 32 threads):
+
+| Item | Size |
+|---|---|
+| relinearization + conjugation keys | 0.51 GB |
+| bootstrap key: key-switching keys | 12.84 GB |
+| bootstrap key: CtS/StC plaintext diagonals | 5.35 GB |
+| resident before a bootstrap | **18.71 GB** |
+| peak working set of one bootstrap (peak - resident) | **0.88 GB** (in CoeffToSlot) |
+| peak working set per phase | mod raise 0.14, CtS 0.88, EvalMod 0.64, StC 0.66 GB |
+
+At the peak the extra memory is 47 polynomials of 33 residues (16.5 MiB
+each, stage level with special primes: the 7 hoisted digits plus the
+inner-loop rotated ciphertexts of a CtS baby-step/giant-step stage) and a
+few smaller ones. This is the open-source implementation's schedule; a
+hardware schedule that materializes fewer baby-step rotations at once needs
+less.
+
+Placement on DaisyPlus: the resident 18.7 GB needs the PL DDR4 DIMM. The
+working set fits the free part of the PS LPDDR4 (the firmware maps only the
+low 2 GB, up to 0x7FFFFFFF, of the 4 GB) for one or two bootstraps at a time
+(0.9 / 1.8 GB); a batch of four (3.5 GB) must be split between LPDDR4 and
+the DDR4 left after the keys (about 13 GB of a 32 GB DIMM).
+
 ## DaisyPlus estimate from these counts
 
 Memory floor (27.4 GB per bootstrap, 75-85 % of peak bandwidth):

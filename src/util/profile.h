@@ -38,7 +38,18 @@ struct EventStats {
 struct PhaseStats {
   std::map<std::string, OpStats> ops;
   std::map<std::string, EventStats> events;
-  double seconds = 0;  // wall time spent with this phase active
+  double seconds = 0;     // wall time spent with this phase active
+  int64_t peak_live = 0;  // highest live polynomial bytes while active
+};
+
+// Live polynomial memory (every Polynomial / DoublePolynomial buffer).
+struct MemoryStats {
+  int64_t baseline = 0;  // live bytes at reset()
+  int64_t live = 0;
+  int64_t peak = 0;
+  std::string peak_phase;
+  // At the peak: live bytes by number of residues (chains) per polynomial.
+  std::map<int, int64_t> peak_by_chains;
 };
 
 void reset();
@@ -47,6 +58,9 @@ const std::string &get_phase();
 void record_op(const char *name, uint64_t limbs, uint64_t read_limbs,
                uint64_t write_limbs, double seconds);
 void record_event(const char *name, uint64_t limbs = 0);
+// Called by polynomial constructors (+) and destructors (-).
+void memory_add(int64_t bytes, int chains);
+MemoryStats memory();
 // Snapshot of everything recorded since reset(), keyed by phase, in the order
 // phases were first entered.
 std::map<std::string, PhaseStats> snapshot();

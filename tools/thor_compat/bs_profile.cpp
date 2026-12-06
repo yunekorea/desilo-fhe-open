@@ -75,11 +75,21 @@ int main(int argc, char **argv) {
   const double N = e->get_coeff_count();
   const double logN = std::log2(N);
 
+  auto live = [] { return (double)pf::memory().live; };
+  const double m0 = live();
   auto *rlk = thor_compat::read_relinearization_key(e, keys_dir + "/relinearization_key");
   auto *conj = thor_compat::read_conjugation_key(e, keys_dir + "/conjugation_key");
+  const double m1 = live();
   auto *bk = thor_compat::read_bootstrap_key(e, keys_dir + "/bootstrap_key");
+  const double m2 = live();
   auto blob = thor_compat::read_file(input);
   auto *ct = thor_compat::read_ciphertext(e, blob.data(), blob.size());
+  const double m3 = live();
+  // Split the bootstrap key object into key-switching keys and the CtS/StC
+  // plaintext diagonals the library builds for it.
+  auto key_bytes = [&](Data *d) { return (double)d->polynomial_count() * d->chain_count_ * d->coeff_count_ * 8; };
+  double bk_keys = key_bytes(bk->small_bootstrap_key_->to_sparse_) + key_bytes(bk->small_bootstrap_key_->to_dense_);
+  for (auto &[d, ctx] : bk->rotation_contexts_) bk_keys += key_bytes(ctx.first->key_switching_key_);
   const int level_in = ct->level();
 
   pf::reset();
@@ -88,6 +98,7 @@ int main(int argc, char **argv) {
   const double total = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   auto stats = pf::snapshot();
   auto order = pf::phase_order();
+  const auto mem = pf::memory();
 
   bool identical = false;
   if (!expect.empty())
@@ -186,6 +197,43 @@ int main(int argc, char **argv) {
   std::printf("  key-switch key read       %12.2f GiB (%.0f limbs)\n", key_limbs * limb_gib, key_limbs);
   std::printf("  CtS/StC plaintext read    %12.2f GiB (%.0f limbs)\n", pt_limbs * limb_gib, pt_limbs);
   std::printf("  kernel traffic, unfused   %12.2f GiB read, %.2f GiB write\n", rd * limb_gib, wr * limb_gib);
+
+  // ---- memory
+  const double GB = 1e9;
+  std::printf("\nmemory (live polynomial buffers)\n");
+  std::printf("  relinearization + conjugation keys %8.2f GB\n", (m1 - m0) / GB);
+  std::printf("  bootstrap key: key-switching keys  %8.2f GB\n", bk_keys / GB);
+  std::printf("  bootstrap key: CtS/StC plaintexts  %8.2f GB\n", (m2 - m1 - bk_keys) / GB);
+  std::printf("  input ciphertext                   %8.3f GB\n", (m3 - m2) / GB);
+  std::printf("  live before bootstrap (baseline)   %8.2f GB\n", mem.baseline / GB);
+  std::printf("  peak during bootstrap              %8.2f GB (in %s)\n", mem.peak / GB, mem.peak_phase.c_str());
+  std::printf("  working set = peak - baseline      %8.3f GB\n", (mem.peak - mem.baseline) / GB);
+  std::printf("  per phase peak working set:");
+  for (auto &ph : order)
+    if (ph != "other" && ph != "bootstrap")
+      std::printf("  %s %.3f", ph.c_str(), (stats[ph].peak_live - mem.baseline) / GB);
+  std::printf(" GB\n  working set at the peak by polynomial size (beyond baseline):\n");
+  // Subtract the baseline distribution: recompute it from the objects we hold.
+  std::map<int, double> base_by_chains;
+  auto add_data = [&](Data *d) {
+    base_by_chains[d->chain_count_] += (double)d->polynomial_count() * d->chain_count_ * d->coeff_count_ * 8;
+  };
+  add_data(rlk->key_switching_key_);
+  add_data(conj->key_switching_key_);
+  add_data(bk->small_bootstrap_key_->to_sparse_);
+  add_data(bk->small_bootstrap_key_->to_dense_);
+  for (auto &[d, ctx] : bk->rotation_contexts_) add_data(ctx.first->key_switching_key_);
+  for (auto *stages : {&bk->coeff_to_slot_stages_, &bk->slot_to_coeff_stages_})
+    for (auto *stage : *stages)
+      for (auto &[o, inner] : stage->encoded_diagonals_)
+        for (auto &[i, pt] : inner) add_data(pt);
+  add_data(ct->get(0));
+  for (auto &[chains, bytes] : mem.peak_by_chains) {
+    const double extra = bytes - base_by_chains[chains];
+    if (extra > 1e6)
+      std::printf("    %3d residues/poly: %8.3f GB (%.0f polys of %.2f MiB)\n", chains, extra / GB,
+                  extra / (chains * N * 8.0), chains * N * 8.0 / (1 << 20));
+  }
 
   if (!json_path.empty()) {
     std::ofstream j(json_path);
