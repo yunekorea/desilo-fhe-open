@@ -1,4 +1,5 @@
 #include "ckks/core.h"
+#include "util/profile.h"
 
 namespace desilo::fhe {
 
@@ -80,6 +81,7 @@ UnitPlaintext *CKKSCore::rescale(UnitPlaintext *plaintext) {
 }
 
 UnitCiphertext *CKKSCore::rescale(UnitCiphertext *ciphertext) {
+  DFHE_PROFILE_EVENT("rescale", 0);
   UnitCiphertext *rescaled;
 
   if (is_ntt_form(ciphertext->flag_)) {

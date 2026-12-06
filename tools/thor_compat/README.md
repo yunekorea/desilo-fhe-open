@@ -9,6 +9,7 @@ ciphertexts and keys produced by commercial desilofhe 1.16
 |---|---|
 | `commercial_io.h` | Reads commercial `relinearization_key`, `conjugation_key`, `bootstrap_key` and serialized ciphertexts into open-source objects (no secret key), writes ciphertexts back. The header comment documents the file formats. |
 | `thor_open_bs.cpp` | Drop-in replacement for THOR's `THOR_Local_BS.py`: same Unix-socket protocol (`THORLBS1`) and log lines, bootstrap done by this library. |
+| `bs_profile.cpp` | Counts the kernels, key-switches and memory traffic of one bootstrap per phase (needs `-DDESILO_FHE_PROFILE=ON`). Results: [PROFILE.md](PROFILE.md). |
 
 Only three key files are needed: `relinearization_key`, `conjugation_key`,
 `bootstrap_key` (about 13.4 GB for THOR). The secret key is never read.
@@ -19,6 +20,15 @@ Only three key files are needed: `relinearization_key`, `conjugation_key`,
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target desilo_fhe
 g++ -std=c++20 -O2 -Isrc tools/thor_compat/thor_open_bs.cpp build/libdesilo_fhe.a -lpthread -o build/thor_open_bs
+```
+
+Profiling build (separate build directory):
+
+```bash
+cmake -S . -B build-prof -DCMAKE_BUILD_TYPE=Release -DDESILO_FHE_PROFILE=ON
+cmake --build build-prof -j --target desilo_fhe
+g++ -std=c++20 -O2 -DDESILO_FHE_PROFILE -Isrc tools/thor_compat/bs_profile.cpp build-prof/libdesilo_fhe.a -lpthread -o build-prof/bs_profile
+build-prof/bs_profile --keys-dir <dir> --input <ct blob> [--expect <reference output>] [--threads 1]
 ```
 
 ## Run

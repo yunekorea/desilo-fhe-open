@@ -2,6 +2,7 @@
 #include "arithmetic/arithmetic.h"
 #include "arithmetic/pi.h"
 #include "ckks/engine.h"
+#include "util/profile.h"
 #include "operation/bootstrap.h"
 
 namespace desilo::fhe {
@@ -323,6 +324,8 @@ UnitCiphertext *CKKSEngine::apply_butterfly(UnitCiphertext *unit_ciphertext,
            inner_loop_index < inner_loop_count; inner_loop_index++) {
         auto twiddle_factor =
             stage->encoded_diagonals_[outer_loop_index][inner_loop_index];
+        DFHE_PROFILE_EVENT("plaintext limbs read",
+                           (uint64_t)twiddle_factor->chain_count_);
         auto multiplied = multiply_for_butterfly(
             inner_rotated_unit_ciphertexts[inner_loop_index], twiddle_factor);
 
@@ -882,10 +885,14 @@ UnitCiphertext *CKKSEngine::bootstrap(UnitCiphertext *unit_ciphertext,
   const auto [log_slot_count, log_coeff_count, special_prime] =
       core_->get_parameter();
 
+  DFHE_PROFILE_PHASE("bootstrap");
+  DFHE_PROFILE_SET_PHASE("1 level_down");
   auto leveled_down = level_down(unit_ciphertext, 0);
+  DFHE_PROFILE_SET_PHASE("2 mod_raise");
   auto raised = mod_raise_(leveled_down, bootstrap_key->small_bootstrap_key_);
 
   if (log_slot_count != log_coeff_count - 1) {
+    DFHE_PROFILE_SET_PHASE("3 partial_sum");
     partial_sum_inplace(raised, bootstrap_key);
   }
 
@@ -894,10 +901,13 @@ UnitCiphertext *CKKSEngine::bootstrap(UnitCiphertext *unit_ciphertext,
     // from raised - StC(round) without losing ~26 bits on the large integer
     // part. Instead run SlotToCoeff on the decimal part only; its last stage
     // folds in the normalization and crosses to the user scale.
+    DFHE_PROFILE_SET_PHASE("4 CoeffToSlot");
     auto [slot_real, slot_imag] =
         coeff_to_slot(raised, conjugation_key, bootstrap_key);
+    DFHE_PROFILE_SET_PHASE("5 EvalMod");
     auto decimal_real = modulo(slot_real, relinearization_key);
     auto decimal_imag = modulo(slot_imag, relinearization_key);
+    DFHE_PROFILE_SET_PHASE("6 SlotToCoeff");
     auto bootstrapped = slot_to_coeff(decimal_real, decimal_imag,
                                       conjugation_key, bootstrap_key);
     delete leveled_down;

@@ -1,6 +1,7 @@
 #include "arithmetic/arithmetic.h"
 #include "arithmetic/pi.h"
 #include "ckks/core.h"
+#include "util/profile.h"
 #include "ckks/encode.h"
 #include "data/polynomial.h"
 #include "montgomery/compound.h"
@@ -68,6 +69,7 @@ void CKKSCore::mont_enter_with_coeff_count_(
   auto k = precomputed_.get_k(moduli_id, parameter_offset);
   auto shifted_constant = &constant[parameter_offset];
 
+  DFHE_PROFILE_OP("mont_enter", (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_);
   if (parallel_enabled_) {
     parallel_processor_->mont_enter(x, y, shifted_constant, q, k, chain_count,
                                     x_coeff_count, x_offset, y_offset);
@@ -123,6 +125,7 @@ void CKKSCore::make_signed_with_coeff_count_(PolynomialInterface *x,
   auto q_half = precomputed_.get_q_half(moduli_id);
   const auto chain_count = get_chain_count(moduli_id);
 
+  DFHE_PROFILE_OP("make_signed", (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_);
   if (parallel_enabled_) {
     parallel_processor_->make_signed(x, y, q, q_half, chain_count,
                                      x_coeff_count);
@@ -143,6 +146,7 @@ void CKKSCore::mont_add_(PolynomialInterface *x1, PolynomialInterface *x2,
                          int chain_count) {
   auto q_double = precomputed_.get_q_double(moduli_id);
 
+  DFHE_PROFILE_OP("mont_add", (uint64_t)chain_count, 2 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_add(x1, x2, y, q_double, chain_count);
   } else {
@@ -156,6 +160,7 @@ void CKKSCore::mont_mult_(PolynomialInterface *x1, PolynomialInterface *x2,
   auto q = precomputed_.get_q(moduli_id);
   auto k = precomputed_.get_k(moduli_id);
 
+  DFHE_PROFILE_OP("mont_mult", (uint64_t)chain_count, 2 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_mult(x1, x2, y, q, k, chain_count, x1_offset,
                                    x2_offset);
@@ -176,6 +181,7 @@ void CKKSCore::reduce_2q_to_q_(PolynomialInterface *x, PolynomialInterface *y,
                                int moduli_id, int chain_count) {
   auto q = precomputed_.get_q(moduli_id);
 
+  DFHE_PROFILE_OP("reduce_2q_to_q", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->reduce_2q_to_q(x, y, q, chain_count);
   } else {
@@ -193,6 +199,7 @@ void CKKSCore::get_rounder_(PolynomialInterface *x, PolynomialInterface *y,
                             int moduli_id, int x_offset, int parameter_offset) {
   auto q_half = precomputed_.get_q_half(moduli_id)[parameter_offset];
 
+  DFHE_PROFILE_OP("get_rounder", 1, 1, 1);
   if (parallel_enabled_) {
     parallel_processor_->get_rounder(x, y, q_half, x_offset);
   } else {
@@ -206,6 +213,7 @@ void CKKSCore::add_tiled_(PolynomialInterface *x1, PolynomialInterface *x2,
   auto q_double = precomputed_.get_q_double(moduli_id);
   const auto coeff_count = precomputed_.coeff_count_;
 
+  DFHE_PROFILE_OP("add_tiled", (uint64_t)chain_count, (uint64_t)chain_count + 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->add_tiled(x1, x2, y, q_double, chain_count);
   } else {
@@ -220,6 +228,7 @@ void CKKSCore::sub_tiled_(PolynomialInterface *x1, PolynomialInterface *x2,
   auto q_double = precomputed_.get_q_double(moduli_id, parameter_offset);
   const auto coeff_count = precomputed_.coeff_count_;
 
+  DFHE_PROFILE_OP("sub_tiled", (uint64_t)chain_count, (uint64_t)chain_count + 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->sub_tiled(x1, x2, y, q_double, chain_count, x1_offset,
                                    y_offset);
@@ -237,6 +246,7 @@ void CKKSCore::mont_enter_tiled_from_(PolynomialInterface *x,
   auto q = precomputed_.get_q(moduli_id, chain_start);
   auto k = precomputed_.get_k(moduli_id, chain_start);
 
+  DFHE_PROFILE_OP("mont_enter_tiled", (uint64_t)chain_count, 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_enter_tiled(x, y, r_squared, q, k, chain_count,
                                           x_offset, y_offset);
@@ -265,6 +275,7 @@ void CKKSCore::mont_enter_tiled_add_from_(PolynomialInterface *x,
   auto k = precomputed_.get_k(moduli_id, chain_start);
   auto shifted_constant = &constant[chain_start];
 
+  DFHE_PROFILE_OP("mont_enter_tiled_add", (uint64_t)chain_count, (uint64_t)chain_count + 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_enter_tiled_add(x, y, shifted_constant, q_double,
                                               q, k, chain_count, x_offset,
@@ -293,6 +304,7 @@ void CKKSCore::mont_enter_tiled_add_reduce_2q_to_q_from_(
   auto q = precomputed_.get_q(moduli_id, chain_start);
   auto k = precomputed_.get_k(moduli_id, chain_start);
 
+  DFHE_PROFILE_OP("mont_enter_tiled_add", (uint64_t)chain_count, (uint64_t)chain_count + 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_enter_tiled_add_reduce_2q_to_q(
         x, y, constant, q_double, q, k, chain_count, x_offset, y_offset);
@@ -309,6 +321,7 @@ void CKKSCore::mont_mult_add_(PolynomialInterface *x1, PolynomialInterface *x2,
   auto q = precomputed_.get_q(moduli_id);
   auto k = precomputed_.get_k(moduli_id);
 
+  DFHE_PROFILE_OP("mont_mult_add", (uint64_t)chain_count, 3 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_mult_add(x1, x2, y, q_double, q, k, chain_count,
                                        x1_offset, x2_offset);
@@ -326,6 +339,7 @@ void CKKSCore::mont_sub_enter_reduce_2q_to_q_from_(
   auto q = precomputed_.get_q(moduli_id, chain_start);
   auto k = precomputed_.get_k(moduli_id, chain_start);
 
+  DFHE_PROFILE_OP("mont_sub_enter", (uint64_t)chain_count, 2 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_sub_enter_reduce_2q_to_q(
         x1, x2, y, constant, q_double, q, k, chain_count, x1_offset, x2_offset,
@@ -346,6 +360,7 @@ void CKKSCore::mont_sub_tiled_enter_(
   auto k = precomputed_.get_k(moduli_id, parameter_offset);
   auto shifted_constant = &constant[parameter_offset];
 
+  DFHE_PROFILE_OP("mont_sub_tiled_enter", (uint64_t)chain_count, (uint64_t)chain_count + 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_sub_tiled_enter(x1, x2, y, shifted_constant,
                                               q_double, q, k, chain_count,
@@ -363,6 +378,7 @@ void CKKSCore::mont_enter_exit_(PolynomialInterface *x, PolynomialInterface *y,
   auto q = precomputed_.get_q(moduli_id);
   auto k = precomputed_.get_k(moduli_id);
 
+  DFHE_PROFILE_OP("mont_enter_exit", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_enter_exit(x, y, coeff_count_inverse, q, k,
                                          chain_count);
@@ -385,6 +401,7 @@ void CKKSCore::mont_enter_exit_reduce_2q_to_q_(PolynomialInterface *x,
   auto q = precomputed_.get_q(moduli_id);
   auto k = precomputed_.get_k(moduli_id);
 
+  DFHE_PROFILE_OP("mont_enter_exit", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_enter_exit_reduce_2q_to_q(
         x, y, coeff_count_inverse, q, k, chain_count);
@@ -403,6 +420,7 @@ void CKKSCore::mont_add_reduce_2q_to_q_from_(PolynomialInterface *x1,
   auto q_double = precomputed_.get_q_double(moduli_id, chain_start);
   auto q = precomputed_.get_q(moduli_id, chain_start);
 
+  DFHE_PROFILE_OP("mont_add", (uint64_t)chain_count, 2 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_add_reduce_2q_to_q(
         x1, x2, y, q_double, q, chain_count, x1_offset, x2_offset, y_offset);
@@ -436,6 +454,7 @@ void CKKSCore::mont_sub_reduce_2q_to_q_(PolynomialInterface *x1,
   auto q_double = precomputed_.get_q_double(moduli_id);
   auto q = precomputed_.get_q(moduli_id);
 
+  DFHE_PROFILE_OP("mont_sub", (uint64_t)chain_count, 2 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->mont_sub_reduce_2q_to_q(x1, x2, y, q_double, q,
                                                  chain_count);
@@ -457,6 +476,7 @@ void CKKSCore::make_unsigned_reduce_2q_to_q_with_coeff_count_(
     int chain_count, int x_coeff_count) {
   auto q = precomputed_.get_q(moduli_id);
 
+  DFHE_PROFILE_OP("make_unsigned", (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_);
   if (parallel_enabled_) {
     parallel_processor_->make_unsigned_reduce_2q_to_q(x, y, q, chain_count,
                                                       x_coeff_count);
@@ -487,6 +507,7 @@ void CKKSCore::tile_unsigned_reduce_2q_to_q_with_coeff_count_(
     int chain_count, int x_coeff_count, int x_offset, int y_offset) {
   auto q = precomputed_.get_q(moduli_id);
 
+  DFHE_PROFILE_OP("tile_unsigned", (uint64_t)chain_count, 1, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->tile_unsigned_reduce_2q_to_q(
         x, y, q, chain_count, x_coeff_count, x_offset, y_offset);
@@ -556,6 +577,7 @@ DoublePolynomial *CKKSCore::apply_skewer_(DoublePolynomial *x) {
   const double step = pi / y_count;
   auto y = allocate_double_polynomial(y_count);
 
+  DFHE_PROFILE_OP("encode_fft", 0, 0, 0);
   if (parallel_enabled_) {
     parallel_processor_->apply_skewer(x, y, step, codec_coeff_count);
   } else {
@@ -569,6 +591,7 @@ void CKKSCore::double_to_rns_(double *x, Polynomial *y, int moduli_id,
                               int chain_count, int y_offset) {
   auto q = precomputed_.get_q(moduli_id);
 
+  DFHE_PROFILE_OP("double_to_rns", (uint64_t)chain_count, 0, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->double_to_rns(x, y, q, chain_count, y_offset);
   } else {
@@ -581,6 +604,7 @@ void CKKSCore::rns_to_double_(Polynomial *x, double *y,
                               int moduli_id, int chain_count) {
   auto q = precomputed_.get_q(moduli_id);
 
+  DFHE_PROFILE_OP("rns_to_double", (uint64_t)chain_count, (uint64_t)chain_count, 0);
   if (parallel_enabled_) {
     parallel_processor_->rns_to_double(x, y, q, decode_parameters.q_product_,
                                        decode_parameters.q_product_half_,
@@ -615,6 +639,7 @@ void CKKSCore::fft_(std::complex<double> *x, std::complex<double> *y) {
   const auto codec_coeff_count = precomputed_.codec_coeff_count_;
   const auto fft_twiddle_factor = precomputed_.fft_twiddle_factor_.data();
 
+  DFHE_PROFILE_OP("encode_fft", 0, 0, 0);
   if (parallel_enabled_) {
     parallel_processor_->fft(x, y, fft_twiddle_factor, codec_coeff_count);
   } else {
@@ -626,6 +651,7 @@ void CKKSCore::ifft_(std::complex<double> *x, std::complex<double> *y) {
   const auto codec_coeff_count = precomputed_.codec_coeff_count_;
   const auto ifft_twiddle_factor = precomputed_.ifft_twiddle_factor_.data();
 
+  DFHE_PROFILE_OP("encode_fft", 0, 0, 0);
   if (parallel_enabled_) {
     parallel_processor_->ifft(x, y, ifft_twiddle_factor, codec_coeff_count);
   } else {
@@ -646,6 +672,7 @@ double *CKKSCore::extract_diagonals(double *matrix, int outer_loop_count,
   int diagonals_size = slot_count * slot_count;
 
   diagonals = new double[diagonals_size]{};
+  DFHE_PROFILE_OP("extract_diagonals", 0, 0, 0);
   if (parallel_enabled_) {
     parallel_processor_->extract_diagonals(matrix, diagonals, outer_loop_count,
                                            inner_loop_count);
@@ -676,6 +703,7 @@ std::complex<double> *CKKSCore::extract_diagonals(std::complex<double> *matrix,
   int diagonals_size = slot_count * slot_count;
 
   diagonals = new std::complex<double>[diagonals_size] {};
+  DFHE_PROFILE_OP("extract_diagonals", 0, 0, 0);
   if (parallel_enabled_) {
     parallel_processor_->extract_diagonals(matrix, diagonals, outer_loop_count,
                                            inner_loop_count);
@@ -706,6 +734,7 @@ void CKKSCore::ntt_from_(PolynomialInterface *x, PolynomialInterface *y,
   auto q = precomputed_.get_q(moduli_id, chain_start);
   auto k = precomputed_.get_k(moduli_id, chain_start);
 
+  DFHE_PROFILE_OP("ntt", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->ntt(x, y, root, q_double, q, k, chain_count, x_offset,
                              y_offset);
@@ -736,6 +765,7 @@ void CKKSCore::intt_(PolynomialInterface *x, PolynomialInterface *y,
   auto q = precomputed_.get_q(moduli_id);
   auto k = precomputed_.get_k(moduli_id);
 
+  DFHE_PROFILE_OP("intt", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->intt(x, y, root_inverse, q_double, q, k, chain_count,
                               x_offset, y_offset);
@@ -755,6 +785,7 @@ void CKKSCore::rotate_polynomial_(Polynomial *x, Polynomial *y,
                                   const int32_t *permutation,
                                   const int32_t *sign, int chain_count,
                                   int coeff_count) {
+  DFHE_PROFILE_OP("automorphism", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->rotate_polynomial(x, y, permutation, sign,
                                            chain_count);
@@ -766,6 +797,7 @@ void CKKSCore::rotate_polynomial_(Polynomial *x, Polynomial *y,
 void CKKSCore::permute_polynomial_(Polynomial *x, Polynomial *y,
                                    const int32_t *permutation, int chain_count,
                                    int coeff_count) {
+  DFHE_PROFILE_OP("automorphism", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->permute_polynomial(x, y, permutation, chain_count);
   } else {
@@ -778,6 +810,7 @@ void CKKSCore::negate_make_unsigned_(PolynomialInterface *x,
   auto q = precomputed_.get_q(moduli_id);
   const auto chain_count = get_chain_count(moduli_id);
 
+  DFHE_PROFILE_OP("negate", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->negate_make_unsigned(x, y, q, chain_count);
   } else {
@@ -792,6 +825,7 @@ void CKKSCore::concatenate_tile_unsigned_(PolynomialInterface *x1,
   auto q = precomputed_.get_q(moduli_id);
   const auto chain_count = get_chain_count(moduli_id);
 
+  DFHE_PROFILE_OP("concatenate_tile", (uint64_t)chain_count, 2 * (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->concatenate_tile_unsigned(x1, x2, y, q, chain_count);
   } else {
@@ -802,6 +836,7 @@ void CKKSCore::concatenate_tile_unsigned_(PolynomialInterface *x1,
 void CKKSCore::add_scalar_(PolynomialInterface *x, PolynomialInterface *y,
                            const int64_t *scalar, int chain_count,
                            int coeff_count) {
+  DFHE_PROFILE_OP("add_scalar", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->add_scalar(x, y, scalar, chain_count);
   } else {
@@ -812,6 +847,7 @@ void CKKSCore::add_scalar_(PolynomialInterface *x, PolynomialInterface *y,
 void CKKSCore::zero_fill_with_coeff_count(PolynomialInterface *x,
                                           int chain_count, int x_coeff_count,
                                           int x_offset) {
+  DFHE_PROFILE_OP("zero_fill", (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_, 0, (uint64_t)chain_count * x_coeff_count / precomputed_.coeff_count_);
   if (parallel_enabled_) {
     parallel_processor_->zero_fill(x, chain_count, x_coeff_count, x_offset);
   } else {
@@ -826,6 +862,7 @@ void CKKSCore::zero_fill(PolynomialInterface *x, int chain_count,
 }
 
 void CKKSCore::round_(DoublePolynomial *x, Polynomial *y, int chain_count) {
+  DFHE_PROFILE_OP("round", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->round(x, y, chain_count);
   } else {
@@ -834,6 +871,7 @@ void CKKSCore::round_(DoublePolynomial *x, Polynomial *y, int chain_count) {
 }
 
 void CKKSCore::max_absolute_(DoublePolynomial *x, double *y) {
+  DFHE_PROFILE_OP("max_absolute", 0, 0, 0);
   if (parallel_enabled_) {
     parallel_processor_->max_absolute(x, y);
   } else {
@@ -843,6 +881,7 @@ void CKKSCore::max_absolute_(DoublePolynomial *x, double *y) {
 
 void CKKSCore::cast_int64_to_double_(Polynomial *x, DoublePolynomial *y,
                                      int chain_count) {
+  DFHE_PROFILE_OP("cast", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->cast_int64_to_double(x, y, chain_count);
   } else {

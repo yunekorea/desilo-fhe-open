@@ -12,6 +12,7 @@ option(BUILD_GMOCK "Build Google Mock" OFF)
 option(DESILO_FHE_CHECK_HARDCODED "Enable Check Hardcoded" OFF)
 option(DESILO_FHE_COVERAGE "Enable Coverage" OFF)
 option(DESILO_FHE_DEBUG "Enable Debug mode" OFF)
+option(DESILO_FHE_PROFILE "Count kernel operations and memory traffic per bootstrap phase" OFF)
 option(DESILO_FHE_EXAMPLES "Enable Examples" OFF)
 option(DESILO_FHE_GOOGLE_TEST "Enable Google Test" OFF)
 option(DESILO_FHE_INCREMENTAL_BUILD "Enable Incremental Build" OFF)
@@ -126,6 +127,7 @@ add_library(desilo_fhe
   src/random/gaussian_sampler.cpp
   src/random/random.cpp
   src/random/random_number_generator.cpp
+  src/util/profile.cpp
   src/util/string_transform.cpp
 )
 
@@ -134,6 +136,10 @@ target_link_libraries(desilo_fhe Threads::Threads)
 
 if(DESILO_FHE_DEBUG)
   target_compile_definitions(desilo_fhe PUBLIC DESILO_FHE_DEBUG)
+endif()
+
+if(DESILO_FHE_PROFILE)
+  target_compile_definitions(desilo_fhe PUBLIC DESILO_FHE_PROFILE)
 endif()
 
 if(DESILO_FHE_GOOGLE_TEST)

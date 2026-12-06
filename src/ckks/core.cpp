@@ -1,4 +1,5 @@
 #include "ckks/core.h"
+#include "util/profile.h"
 #include "arithmetic/arithmetic.h"
 #include "ckks/encode.h"
 #include "operation/scalar.h"
@@ -716,6 +717,7 @@ void CKKSCore::subtract_inplace(UnitCiphertext *ciphertext1,
 
 UnitCiphertext *CKKSCore::relinearize(UnitCiphertext *ciphertext,
                                       RelinearizationKey *relinearization_key) {
+  DFHE_PROFILE_EVENT("relinearize", 0);
   const auto ntt_moduli_id = ciphertext->moduli_id_;
   const auto intt_moduli_id = parameters_.get_intt_moduli_id(ntt_moduli_id);
 
@@ -961,6 +963,7 @@ CKKSCore::rotate(UnitCiphertext *ciphertext,
 
 UnitCiphertext *CKKSCore::rotate(UnitCiphertext *ciphertext,
                                  const FixedRotationKey *fixed_rotation_key) {
+  DFHE_PROFILE_EVENT("rotate (own mod up)", 0);
   const auto decomposed = decompose(ciphertext);
   const auto rotated = rotate(ciphertext, decomposed, fixed_rotation_key);
 
@@ -974,6 +977,7 @@ CKKSCore::ntt_rotate(UnitCiphertext *ciphertext,
                      DecomposedUnitCiphertext *decomposed_ciphertext,
                      const FixedRotationKey *fixed_rotation_key,
                      PermutationParameters *ntt_permutation_parameters) {
+  DFHE_PROFILE_EVENT("rotate (hoisted)", 0);
   const auto moduli_id = ciphertext->moduli_id_;
   const auto chain_count = ciphertext->chain_count_;
   const auto coeff_count = precomputed_.coeff_count_;
@@ -1042,6 +1046,7 @@ UnitPlaintext *CKKSCore::conjugate_ntt_form(UnitPlaintext *plaintext) {
 
 UnitCiphertext *CKKSCore::conjugate(UnitCiphertext *ciphertext,
                                     const ConjugationKey *conjugation_key) {
+  DFHE_PROFILE_EVENT("conjugate", 0);
   const auto moduli_id = ciphertext->moduli_id_;
   const auto chain_count = get_chain_count(moduli_id);
   const auto coeff_count = precomputed_.coeff_count_;
@@ -1065,6 +1070,7 @@ UnitCiphertext *CKKSCore::conjugate(UnitCiphertext *ciphertext,
 
 UnitCiphertext *CKKSCore::switch_key(UnitCiphertext *ciphertext,
                                      KeySwitchingKey *key_switching_key) {
+  DFHE_PROFILE_EVENT("switch_key (sparse/dense)", 0);
   const DataFlag flag = ciphertext->flag_;
   const auto moduli_id = ciphertext->moduli_id_;
   const auto chain_count = get_chain_count(moduli_id);

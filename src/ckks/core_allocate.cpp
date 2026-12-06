@@ -1,6 +1,7 @@
 #include <cstring>
 
 #include "ckks/core.h"
+#include "util/profile.h"
 
 namespace desilo::fhe {
 
@@ -137,6 +138,7 @@ template void CKKSCore::release(UnitPlaintext *resource);
 void CKKSCore::copy_single_chain_to_polynomial(int64_t *x, Polynomial *y) {
   const auto chain_count = 1;
 
+  DFHE_PROFILE_OP("copy", (uint64_t)chain_count, 0, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->copy_to_polynomial(x, y, chain_count);
   } else {
@@ -146,6 +148,7 @@ void CKKSCore::copy_single_chain_to_polynomial(int64_t *x, Polynomial *y) {
 
 void CKKSCore::copy(PolynomialInterface *x, PolynomialInterface *y,
                     int chain_count, int x_offset, int y_offset) {
+  DFHE_PROFILE_OP("copy", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->copy(x, y, chain_count, x_offset, y_offset);
   } else {
@@ -155,6 +158,7 @@ void CKKSCore::copy(PolynomialInterface *x, PolynomialInterface *y,
 
 void CKKSCore::decompress_polynomial(PolynomialInterface *x,
                                      PolynomialInterface *y, int chain_count) {
+  DFHE_PROFILE_OP("compress", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->decompress_polynomial(x, y, chain_count);
   } else {
@@ -164,6 +168,7 @@ void CKKSCore::decompress_polynomial(PolynomialInterface *x,
 
 void CKKSCore::compress_polynomial(PolynomialInterface *x,
                                    PolynomialInterface *y, int chain_count) {
+  DFHE_PROFILE_OP("compress", (uint64_t)chain_count, (uint64_t)chain_count, (uint64_t)chain_count);
   if (parallel_enabled_) {
     parallel_processor_->compress_polynomial(x, y, chain_count);
   } else {

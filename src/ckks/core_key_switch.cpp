@@ -1,4 +1,5 @@
 #include "ckks/engine.h"
+#include "util/profile.h"
 #include "montgomery/compound.h"
 #include "montgomery/unit.h"
 #include "operation/ntt.h"
@@ -110,6 +111,7 @@ void CKKSCore::mod_up(Polynomial *x, Polynomial *y, int partition_start,
 void CKKSCore::mod_down(Polynomial *x, Polynomial *y,
                         std::vector<const int64_t *> &p_inverse_mult_r,
                         bool can_modify_x) {
+  DFHE_PROFILE_EVENT("mod_down (polynomial)", 0);
   const auto ntt_moduli_id = x->moduli_id_;
   const auto intt_moduli_id = parameters_.get_intt_moduli_id(ntt_moduli_id);
   Polynomial *x_intt = x;
@@ -301,6 +303,7 @@ KeySwitcher *CKKSCore::create_key_switcher(
   const auto x0 = allocate_extended_polynomial(key_ntt_moduli_id);
   const auto x1 = allocate_extended_polynomial(key_ntt_moduli_id);
   const int extended_offset = 0;
+  DFHE_PROFILE_EVENT("key-switch inner product", 0);
 
   for (int partition_index = 0; partition_index < partitions.size();
        partition_index++) {
@@ -314,6 +317,8 @@ KeySwitcher *CKKSCore::create_key_switcher(
     rns_to_mrs(x, mrs_polynomial, partition, parameter, key_moduli_id);
     mod_up(mrs_polynomial, extended, partition->start_, partition->size_,
            parameter, key_moduli_id);
+    DFHE_PROFILE_EVENT("mod_up (digit)", 0);
+    DFHE_PROFILE_EVENT("key limbs read", 2 * (uint64_t)key_ntt_chain_count);
 
     PolynomialView *key0, *key1;
     key0 = get_polynomial_view(key, key->get_key_index(partition, 0),
@@ -457,6 +462,7 @@ DecomposedUnitCiphertext *CKKSCore::decompose(UnitCiphertext *ciphertext) {
     rns_to_mrs(x, mrs_polynomial, partition, parameter, moduli_id);
     mod_up(mrs_polynomial, extended, partition->start_, partition->size_,
            parameter, moduli_id);
+    DFHE_PROFILE_EVENT("mod_up (digit)", 0);
 
     release(mrs_polynomial);
   }
@@ -497,6 +503,7 @@ CKKSCore::mod_down_then_decompose(UnitCiphertext *ciphertext) {
                moduli_id);
     mod_up(mrs_polynomial, extended, partition->start_, partition->size_,
            parameter, moduli_id);
+    DFHE_PROFILE_EVENT("mod_up (digit)", 0);
 
     release(mrs_polynomial);
   }
@@ -516,12 +523,14 @@ CKKSCore::create_key_switcher(DecomposedUnitCiphertext *decomposed_ciphertext,
   const auto chain_count = key_switcher->chain_count_;
 
   const auto [y0, y1] = get_duo_polynomials(key_switcher);
+  DFHE_PROFILE_EVENT("key-switch inner product", 0);
 
   auto partitions = get_partitions(moduli_id, key->moduli_id_);
   for (int partition_index = 0; partition_index < partitions.size();
        partition_index++) {
 
     const auto partition = &partitions[partition_index];
+    DFHE_PROFILE_EVENT("key limbs read", 2 * (uint64_t)chain_count);
 
     const auto extended =
         get_polynomial(decomposed_ciphertext, partition_index);
